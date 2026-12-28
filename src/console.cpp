@@ -481,7 +481,8 @@ void cmdStatus() {
                 (unsigned long)(up / 60 % 60), (unsigned long)(up % 60));
   Serial.printf("  memory       %u KB heap, %u KB PSRAM free\n", (unsigned)(ESP.getFreeHeap() / 1024),
                 (unsigned)(ESP.getFreePsram() / 1024));
-  Serial.printf("  battery      %.2f V\n", board_batteryVolts());
+  Serial.printf("  charger      %.2f V   (the BAT pin: its float voltage unless a cell is fitted)\n",
+                board_batteryVolts());
 
   const Telemetry t = obd_snapshot();
   Serial.printf("  link         %s%s%s\n", linkText(t.state), t.adapter[0] ? " via " : "", t.adapter);

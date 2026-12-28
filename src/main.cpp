@@ -60,7 +60,7 @@ void setup() {
 }
 
 void loop() {
-  static uint32_t lastImu = 0, lastTouch = 0, lastUi = 0, lastBat = 0;
+  static uint32_t lastImu = 0, lastTouch = 0, lastUi = 0;
   const uint32_t now = millis();
 
   pollButton();
@@ -83,11 +83,6 @@ void loop() {
     lastUi = now;
     ui_update(obd_snapshot());
   }
-  if (now - lastBat >= 10000) {
-    lastBat = now;
-    Serial.printf("[BAT] %.2f V\n", board_batteryVolts());
-  }
-
   display_loop();
   delay(2);
 }

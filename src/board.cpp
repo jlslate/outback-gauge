@@ -69,6 +69,11 @@ void board_setBacklight(uint8_t percent) {
   ledcWrite(PIN_LCD_BL, (uint32_t)min<uint8_t>(percent, 100) * 255 / 100);
 }
 
+// The charger's BAT pin through the divider. With no cell on the terminals --
+// the case has had no room for one since the battery came out of the design --
+// the charger holds this at its float voltage whenever USB power is present, so
+// the number says nothing about any battery. The car's system voltage is a
+// different thing entirely: that comes from the adapter's ATRV.
 float board_batteryVolts() {
   return analogReadMilliVolts(PIN_BAT_ADC) * BAT_DIVIDER / 1000.0f;
 }

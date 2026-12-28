@@ -138,7 +138,7 @@ pio run -e webconfig_probe -t upload && pio device monitor
 If an upload won't start, hold BOOT while plugging in USB.
 
 Serial output (`pio device monitor`) logs the adapter it finds, its banner,
-which BLE service it picked, and battery voltage every 10 s. The same port
+and which BLE service it picked. The same port
 carries the settings console above; its replies and the log share the screen,
 and the gauge echoes what you type because the monitor doesn't.
 
