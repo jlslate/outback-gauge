@@ -432,6 +432,86 @@ void updateSettings() {
   setText(p.foot, buf);
 }
 
+// The fault warning: the whole screen with the code(s) when the car first reports one, until a tap; after
+// that a small tag stays on every gauge (the codes are on the full screen; there is no room on the dial).
+// Stored codes are red CHECK ENGINE; a code that is only pending is amber.
+struct FaultAlert {
+  lv_obj_t *panel, *title, *codes, *pending, *tag;
+  int view = -1;          // 0 hidden, 1 full screen, 2 tag
+  char key[96] = "";      // which faults are being shown, so a new one brings the screen back
+  bool dismissed = false;
+  char shown[96] = "";
+};
+FaultAlert fault;
+
+constexpr uint32_t AMBER_WARN = 0xFFA000;
+
+void makeFaultAlert() {
+  FaultAlert &f = fault;
+  f.panel = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(f.panel);
+  lv_obj_set_size(f.panel, LCD_SIZE, LCD_SIZE);
+  lv_obj_set_style_bg_opa(f.panel, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(f.panel, lv_color_hex(th.bg), 0);
+  lv_obj_add_flag(f.panel, LV_OBJ_FLAG_HIDDEN);
+  f.title = label(f.panel, &lv_font_montserrat_36, RED, 0, -100);
+  f.codes = label(f.panel, &lv_font_montserrat_36, th.fg, 0, -20);
+  lv_obj_set_width(f.codes, 300);
+  f.pending = label(f.panel, &lv_font_montserrat_24, AMBER_WARN, 0, 50);
+  lv_obj_set_width(f.pending, 300);
+  lv_label_set_text(label(f.panel, &lv_font_montserrat_18, th.dim, 0, 110), "Tap to dismiss");
+  f.tag = label(lv_layer_top(), &lv_font_montserrat_18, RED, 0, -112);
+  lv_obj_add_flag(f.tag, LV_OBJ_FLAG_HIDDEN);
+  f.view = -1;
+  f.shown[0] = 0;
+}
+
+void updateFaultAlert(const Telemetry &t, bool live) {
+  FaultAlert &f = fault;
+  const bool reported = live && t.faultAt;
+  const bool stored = reported && (t.milOn || t.dtcCount > 0 || t.dtcCodes[0]);
+  const bool pending = reported && !stored && t.pendingCodes[0];
+  const bool active = stored || pending;
+  char key[96];
+  snprintf(key, sizeof key, "%s%s|%s", t.milOn ? "!" : "", t.dtcCodes, t.pendingCodes);
+  if (active) {
+    if (strcmp(key, f.key) != 0) {   // different from what was dismissed
+      strcpy(f.key, key);
+      f.dismissed = false;
+    }
+  } else if (reported) {   // the car says it is clear again
+    f.key[0] = 0;
+    f.dismissed = false;
+  }
+  const int view = !active || page == PAGE_SETTINGS ? 0 : f.dismissed ? 2 : 1;
+  if (active && strcmp(key, f.shown) != 0) {
+    strcpy(f.shown, key);
+    const bool pendingOnly = pending;
+    lv_label_set_text(f.title, pendingOnly ? "CODE PENDING" : "CHECK ENGINE");
+    lv_obj_set_style_text_color(f.title, lv_color_hex(pendingOnly ? AMBER_WARN : RED), 0);
+    lv_label_set_text(f.codes, pendingOnly ? t.pendingCodes : t.dtcCodes[0] ? t.dtcCodes : "Code not read");
+    char line[64];
+    snprintf(line, sizeof line, "Pending %s", t.pendingCodes);
+    lv_label_set_text(f.pending, !pendingOnly && t.pendingCodes[0] ? line : "");
+    lv_label_set_text(f.tag, pendingOnly ? "CODE PENDING" : "CHECK ENGINE");
+    lv_obj_set_style_text_color(f.tag, lv_color_hex(pendingOnly ? AMBER_WARN : RED), 0);
+  }
+  if (view == f.view) return;
+  f.view = view;
+  if (view == 1) lv_obj_clear_flag(f.panel, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(f.panel, LV_OBJ_FLAG_HIDDEN);
+  if (view == 2) lv_obj_clear_flag(f.tag, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(f.tag, LV_OBJ_FLAG_HIDDEN);
+}
+
+// A touch or the button while the warning covers the screen only dismisses it.
+bool dismissFaultAlert() {
+  if (fault.view != 1) return false;
+  fault.dismissed = true;
+  lv_obj_add_flag(fault.panel, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_clear_flag(fault.tag, LV_OBJ_FLAG_HIDDEN);
+  fault.view = 2;
+  return true;
+}
+
 void makeUpdateOverlay() {
   UpdateOverlay &o = updateOverlay;
   o.panel = lv_obj_create(lv_layer_top());
@@ -535,6 +615,7 @@ static void buildScreens() {
   gauges[PAGE_ALTITUDE] = makeGauge(ALTITUDE);
   gauges[PAGE_ECONOMY] = makeGauge(ECONOMY);
   makeSettings();
+  makeFaultAlert();
   makeUpdateOverlay();
   for (uint8_t i = 0; i < PAGE_COUNT; i++) addPageDots(gauges[i].screen, gauges[i].dots, PAGE_COUNT);
   updateDots();
@@ -573,6 +654,8 @@ static void rebuildForTheme() {
   for (uint8_t i = 0; i < PAGE_COUNT; i++) lv_obj_del(gauges[i].screen);
   lv_obj_del(settingsPage.screen);
   lv_obj_del(updateOverlay.panel);
+  lv_obj_del(fault.panel);
+  lv_obj_del(fault.tag);
   buildScreens();
   face.pitchHigh = high, face.pitchLow = low;
   face.shownRoll = face.shownPitch = face.shownMax = face.shownWarn = INT_MIN;   // new objects, so draw them all
@@ -732,6 +815,7 @@ void ui_update(const Telemetry &t) {
   const bool alarmed = checkAlarms(t, s);
   if (s.autoRotate && !(alarmed && s.stayOnWarning && (int32_t)(warnHoldUntil - millis()) > 0) && page != PAGE_SETTINGS && millis() - shownAt >= (uint32_t)(s.autoRotateSecs * 1000)) showPage(nextShown(page));
   const bool live = t.state == ObdState::Live || t.state == ObdState::Simulated;
+  updateFaultAlert(t, live);
   for (uint8_t i = 0; i < PAGE_COUNT; i++) {
     float v;
     // Battery voltage is read by the adapter itself, so it counts without the engine answering.
@@ -806,15 +890,31 @@ void ui_applySettings() {
 }
 
 void ui_nextPage() {
-  if (page == PAGE_SETTINGS) return;
+  if (page == PAGE_SETTINGS || dismissFaultAlert()) return;
   cameFrom = page;
   showPage(nextShown(page), true);
+}
+
+// While the gauges are cycling, a tap stops it on the gauge in front of you; with it off, a tap moves on.
+void ui_tap() {
+  if (page == PAGE_SETTINGS || dismissFaultAlert()) return;
+  if (!settings().autoRotate) {
+    ui_nextPage();
+    return;
+  }
+  cameFrom = page;   // a double tap that follows then finds nothing to undo
+  Settings s = settings();
+  s.autoRotate = false;
+  settings_stage(s);
+  toastText = "Auto-rotate off";
+  toastColor = RED;
+  toastUntil = millis() + 3000;
 }
 
 // Two quick taps: the first already moved on a page, so go back to where it
 // started, then flip auto-rotate and say so on the status line for a moment.
 void ui_doubleTap() {
-  if (page == PAGE_SETTINGS) return;
+  if (page == PAGE_SETTINGS || dismissFaultAlert()) return;
   showPage(cameFrom);
   Settings s = settings();
   s.autoRotate = !s.autoRotate;

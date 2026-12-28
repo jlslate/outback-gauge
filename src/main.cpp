@@ -13,7 +13,7 @@ namespace {
 
 void handleTouch() {
   switch (touch_update()) {
-    case TouchEvent::Tap: ui_nextPage(); break;
+    case TouchEvent::Tap: ui_tap(); break;
     case TouchEvent::DoubleTap: ui_doubleTap(); break;
     case TouchEvent::Hold: ui_hold(); break;
     case TouchEvent::SwipeUp: ui_brightness(+1); break;

@@ -18,7 +18,7 @@ adapter.
 ## Pages
 
 The gauges cycle on their own every 3 seconds (adjustable, or off, on the
-settings page). **Tap** to go to the next one early; **double tap** to turn auto-rotate on or off
+settings page). **Tap** stops the cycling on the gauge in front of you (it stays off until you turn it back on); with it off, a tap goes to the next gauge. **Double tap** turns auto-rotate on or off
 (the status line says which, and the page stays where it was). Boost, oil temperature, intake air, speed and rpm carry a thin white needle at the highest
 reading since the last reset, and battery one at the lowest (the status line
 says "PEAK" or "LOW" with the number). They start over every time the gauge powers up. **Press and hold** (about half a second) anywhere to switch between the dark theme and the white one (white background, black numbers and needles); it is saved, and the Wi-Fi page has the same checkbox. **Swipe up or down** for a brighter or dimmer screen (5, 20, 40, 60, 80 or 100%). The dots along the bottom show where you are. The Wi-Fi page chooses which
@@ -41,6 +41,8 @@ it does is also a touch gesture.
 | Fuel (%) | PID 0x2F tank level, smoothed; warns below a set level. Not every car reports it, and this one is untested |
 | Clinometer (°) | The board's accelerometer. Roll is the dial, with white needles at the furthest lean each way; pitch is the window in the middle, with white lines at the furthest nose up and down. Park level and use **Set clinometer level** on the Wi-Fi page once |
 | Battery (V) | `ATRV`, measured by the adapter; works with the engine off |
+
+**Faults.** Every ten seconds the gauge asks the engine computer (read only, it never clears anything) whether the check-engine light is on and which fault codes are stored (PID 0x01, then service 03). Every half minute it also asks for pending codes (service 07, problems seen but not yet bad enough to light the light) and asks the transmission computer (0x7E1, if the car has one that answers) for its stored and pending codes. A stored code brings up a full-screen red CHECK ENGINE with the codes, like P0301, and any pending ones underneath; a code that is only pending shows an amber CODE PENDING. A tap or the BOOT button dismisses it and a small tag stays on the dial. A different code, or one returning after it cleared, brings the full screen back. Faults kept by other modules (ABS, airbags, EyeSight) aren't read. It isn't a gauge, so it has no row on the settings page.
 
 **Press and hold for two seconds** on any of these opens the Wi-Fi settings page and starts the
 access point. Hold two seconds on that page to stop it and go back. It isn't in the

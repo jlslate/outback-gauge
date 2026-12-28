@@ -29,6 +29,11 @@ struct Telemetry {
   float fuelLph = 0;      // fuel burned, litres per hour (from the fuel rate, or worked out from air flow)
   bool economyOk = true;  // false once the car turns out to report neither
   float altitudeFt = 0;   // worked out from the barometric pressure, which the car updates slowly
+  bool milOn = false;     // the check-engine light is lit
+  uint8_t dtcCount = 0;   // stored fault codes
+  char dtcCodes[40] = "";  // stored codes from the engine and transmission, like "P0301 P0420"
+  char pendingCodes[40] = "";  // seen but not yet lighting the check-engine light
+  uint32_t faultAt = 0;   // when the fault status was last read
   uint32_t boostAt = 0, coolantAt = 0, oilAt = 0, intakeAt = 0, voltsAt = 0, rpmAt = 0, speedAt = 0, fuelAt = 0, altitudeAt = 0, fuelRateAt = 0;
 };
 

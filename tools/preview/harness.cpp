@@ -37,7 +37,7 @@ static void flush(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *px) {
 }
 
 static std::vector<uint8_t> sheet;
-static const int COLS = 7, ROWS = 2, GAP = 24, W = COLS * N + (COLS + 1) * GAP, H = ROWS * N + (ROWS + 1) * GAP;
+static const int COLS = 7, ROWS = 3, GAP = 24, W = COLS * N + (COLS + 1) * GAP, H = ROWS * N + (ROWS + 1) * GAP;
 static void capture(int slot) {
   lv_obj_invalidate(lv_scr_act());
   lv_refr_now(nullptr);
@@ -91,6 +91,16 @@ int main() {
 
   fakeUpdate = 45; ui_update(t); capture(13);   // a firmware update arriving
   fakeUpdate = -1; ui_update(t);
+
+  // The car reports a stored fault: the whole screen first, then the small tag once it is dismissed.
+  ui_longPress();  // back to a gauge
+  t.faultAt = now_ms; t.milOn = true; t.dtcCount = 2; strcpy(t.dtcCodes, "P0301 P0420");
+  ui_update(t); capture(14);
+  ui_tap(); ui_update(t); capture(15);
+  strcpy(t.pendingCodes, "P0171");   // stored and pending together
+  ui_update(t); capture(16);
+  ui_tap(); t.milOn = false; t.dtcCount = 0; t.dtcCodes[0] = 0;   // only a pending code
+  ui_update(t); capture(17);
 
   FILE *f = fopen("gauges.ppm", "wb");
   fprintf(f, "P6\n%d %d\n255\n", W, H); fwrite(sheet.data(), 1, sheet.size(), f); fclose(f);

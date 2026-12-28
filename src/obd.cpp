@@ -453,6 +453,87 @@ bool readBaro() {
   return true;
 }
 
+// Fault codes. The engine computer says whether the check-engine light is on and how many codes are
+// stored (PID 01); service 03 lists the stored codes, service 07 the pending ones, which have been seen
+// but haven't lit the light yet. The transmission computer (0x7E1) is asked the same two questions.
+// Read only: nothing here clears a code.
+void addCodes(const String &r, const char *reply, char *out, size_t outSize) {
+  // A reply longer than one frame comes back as "00A" then "0:..." "1:..." lines; drop the markers.
+  String d;
+  for (unsigned i = 0; i < r.length(); i++) {
+    if (i + 1 < r.length() && r[i + 1] == ':') {
+      if (r[i] == '0') d = "";   // the first line: what came before is the length
+      i++;
+      continue;
+    }
+    d += r[i];
+  }
+  const int at = d.indexOf(reply);
+  if (at < 0 || (int)d.length() < at + 4) return;
+  const int n = strtol(d.substring(at + 2, at + 4).c_str(), nullptr, 16);
+  size_t used = strlen(out);
+  for (int i = 0; i < n && i < 6; i++) {
+    const int p = at + 4 + i * 4;
+    if ((int)d.length() < p + 4) break;
+    const uint16_t code = strtol(d.substring(p, p + 4).c_str(), nullptr, 16);
+    if (!code) continue;   // padding
+    char one[8];
+    snprintf(one, sizeof one, "%c%c%03X", "PCBU"[code >> 14], '0' + (code >> 12 & 3), code & 0xFFF);
+    if (used + strlen(one) + 2 > outSize) break;
+    used += snprintf(out + used, outSize - used, used ? " %s" : "%s", one);
+  }
+}
+
+char pendingCodes[40] = "", tcmCodes[40] = "";
+bool tcmTried = false, tcmPresent = false;   // per session; a car without one is only asked once
+
+// The less urgent questions, so they run every half minute rather than every ten seconds.
+void readExtraFaults() {
+  String r;
+  pendingCodes[0] = 0;
+  if (command("07", r, 1500)) addCodes(r, "47", pendingCodes, sizeof pendingCodes);
+  if (tcmTried && !tcmPresent) return;
+  tcmCodes[0] = 0;
+  command("ATSH7E1", r, 1000);
+  command("ATCRA7E9", r, 1000);
+  if (command("03", r, 1500) && r.indexOf("43") >= 0) {
+    tcmPresent = true;
+    addCodes(r, "43", tcmCodes, sizeof tcmCodes);
+    if (command("07", r, 1500)) addCodes(r, "47", pendingCodes, sizeof pendingCodes);
+  }
+  if (!tcmTried) Serial.printf("[OBD] transmission computer %s\n", tcmPresent ? "answers" : "does not answer");
+  tcmTried = true;
+  command("ATSH7E0", r, 1000);   // back to the engine
+  command("ATCRA7E8", r, 1000);
+}
+
+bool readFaults(bool extra) {
+  if (!pidSupported(0x01)) return true;
+  uint8_t b[4];
+  if (!readPid(0x01, b, 4)) return false;
+  const bool mil = b[0] & 0x80;
+  const uint8_t count = b[0] & 0x7F;
+  char codes[40] = "";
+  if (count > 0) {
+    String r;
+    if (command("03", r, 1500)) addCodes(r, "43", codes, sizeof codes);
+  }
+  if (extra) readExtraFaults();
+  if (tcmCodes[0]) {   // the transmission's stored codes follow the engine's
+    const size_t used = strlen(codes);
+    snprintf(codes + used, sizeof codes - used, used ? " %s" : "%s", tcmCodes);
+  }
+  const uint32_t now = millis();
+  edit([&](Telemetry &t) {
+    t.milOn = mil, t.dtcCount = count, t.faultAt = now;
+    strlcpy(t.dtcCodes, codes, sizeof t.dtcCodes);
+    strlcpy(t.pendingCodes, pendingCodes, sizeof t.pendingCodes);
+  });
+  if (count || codes[0] || pendingCodes[0])
+    Serial.printf("[OBD] light %s, %u stored by the engine: \"%s\", pending: \"%s\"\n", mil ? "on" : "off", count, codes, pendingCodes);
+  return true;
+}
+
 bool focusItem(Focus f, Item &out) {
   switch (f) {
     case Focus::Boost: out = Item::Map; return true;
@@ -470,6 +551,8 @@ bool focusItem(Focus f, Item &out) {
 
 // Runs until the BLE link drops.
 void runSession() {
+  tcmTried = tcmPresent = false;
+  pendingCodes[0] = tcmCodes[0] = 0;
   bool ecu = ecuResponds(5000);
   if (!ecu) {
     String r;
@@ -483,7 +566,7 @@ void runSession() {
 
   static const Item slowItems[] = {Item::Coolant, Item::Oil, Item::Intake, Item::Volts, Item::Rpm, Item::Speed, Item::Fuel, Item::FuelRate};
   size_t slowIdx = 0;
-  uint32_t lastSlow = 0, lastBaro = 0;
+  uint32_t lastSlow = 0, lastBaro = 0, lastFault = 0, lastExtra = 0;
   int failures = 0;
 
   while (linkUp()) {
@@ -506,6 +589,13 @@ void runSession() {
 
     if (!lastBaro || millis() - lastBaro > 30000) {
       if (readBaro()) lastBaro = millis();
+    }
+
+    if (!lastFault || millis() - lastFault > 10000) {
+      const bool extra = !lastExtra || millis() - lastExtra > 30000;
+      readFaults(extra);
+      lastFault = millis();
+      if (extra) lastExtra = lastFault;
     }
 
     Item fast;
