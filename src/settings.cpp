@@ -282,6 +282,10 @@ void sanitize(Settings &s) {
 
 }  // namespace
 
+const char *const PAGE_NAMES[GAUGE_PAGES] = {"Boost",      "Coolant",  "Oil temperature", "Intake air",
+                                             "Battery",    "Speed",    "Tachometer",      "Fuel",
+                                             "Clinometer", "Altitude", "Fuel economy"};
+
 Settings settings_defaults() {
   Settings s;
   s.backlight = BACKLIGHT_PERCENT;

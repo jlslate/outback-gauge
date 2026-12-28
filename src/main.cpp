@@ -2,6 +2,7 @@
 
 #include "board.h"
 #include "config.h"
+#include "console.h"
 #include "display.h"
 #include "imu.h"
 #include "obd.h"
@@ -55,6 +56,7 @@ void setup() {
   display_refreshNow();  // first frame is drawn before the backlight comes on
   board_setBacklight(settings().backlight);
   obd_start();
+  console_begin();
 }
 
 void loop() {
@@ -62,8 +64,9 @@ void loop() {
   const uint32_t now = millis();
 
   pollButton();
-  // Settings edited over Wi-Fi land on the web task; adopt them here, where
-  // nothing is mid-frame.
+  console_poll();
+  // Settings edited over Wi-Fi or typed into the console land staged; adopt
+  // them here, where nothing is mid-frame.
   if (settings_apply()) {
     board_setBacklight(settings().backlight);
     ui_applySettings();

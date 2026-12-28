@@ -43,9 +43,6 @@ void check(String &o, const char *id, const char *label, bool on) {
   o += "</span></label>";
 }
 
-// In the order of the pages in ui.cpp.
-const char *const PAGE_NAMES[GAUGE_PAGES] = {"Boost", "Coolant", "Oil temperature", "Intake air", "Battery", "Speed", "Tachometer", "Fuel", "Clinometer", "Altitude", "Fuel economy"};
-
 String render(const Settings &s, const char *note) {
   String o;
   o.reserve(9500);

@@ -65,6 +65,12 @@ static const char *const OBD_NAME_HINTS[] = {"obdlink", "obd", "vlink", "vgate",
 #define LIGHT_THEME 0
 #endif
 
+// A command line on the USB serial port, for reading and changing everything
+// above from a terminal with the gauge plugged into a computer. See
+// src/console.cpp for the commands; `help` lists them. Costs nothing when no
+// terminal is attached. Compile-time only.
+#define SERIAL_CONSOLE 1
+
 // Settings access point. Compile-time only: it has to be reachable before you
 // can change anything. How long it stays up with no requests before shutting
 // the radio back off.

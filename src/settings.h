@@ -44,6 +44,10 @@ struct Settings {
 
 constexpr uint8_t START_LAST = 255;
 
+// The gauges, in the order of the pages in ui.cpp. Shared so the settings page
+// and the serial console name them the same way.
+extern const char *const PAGE_NAMES[GAUGE_PAGES];
+
 Settings settings_defaults();
 const Settings &settings();  // current values; safe to read every frame
 

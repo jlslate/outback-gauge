@@ -72,6 +72,45 @@ button for that one. `src/config.h` still holds all of these values, but they
 are now the factory defaults a never-configured gauge starts with — once you
 save, the saved copy wins until you hit "Restore defaults".
 
+## Settings over USB
+
+The same settings, from a terminal, with the gauge plugged into a computer. No
+radio, so the OBD link keeps its airtime and the car can stay connected while
+you retune a threshold.
+
+```bash
+pio device monitor
+```
+
+Type `help`. The commands are `get`, `set`, `pages`, `status`, `wifi`, `level`,
+`defaults` and `reboot`; `get` on its own lists every setting, and `get <name>`
+adds what it means and the range it is held to. A `set` is clamped, saved and in
+force before the next line — the same path the web form takes, so the two agree.
+
+```
+> set coolant 225
+coolant = 225
+> set shown -altitude
+shown = 0x5FF  Boost, Coolant, Oil temperature, Intake air, Battery, Speed, Tachometer, Fuel, Clinometer, Fuel economy
+> set start fuel
+start = Fuel
+```
+
+Settings and gauges can be shortened to any beginning that fits only one of
+them (`set cool 225`), and gauges can be given by number — `pages` lists them.
+Masks take `all`, `none`, a list, or `+gauge` / `-gauge` to change one without
+naming the rest. `order` wants all eleven gauges, once each.
+
+`status` prints the firmware, why it last restarted, uptime, free memory,
+battery volts, the OBD link with every reading and how old it is, stored fault
+codes, the clinometer, and whether the access point is up. `wifi on` starts that
+access point without reaching for the screen.
+
+The console is in `src/console.cpp` and reads the same `Settings` struct the web
+page does; `SERIAL_CONSOLE 0` in `src/config.h` leaves it out. It cannot change
+the compile-time values — the adapter name hints, `DISPLAY_MOUNT_DEG`, the tilt
+constants, the access point's own name — those still want an edit and a reflash.
+
 ## Build and flash
 
 Uses the same PlatformIO platform as `sensecap-camera-viewer` (pioarduino,
@@ -99,7 +138,9 @@ pio run -e webconfig_probe -t upload && pio device monitor
 If an upload won't start, hold BOOT while plugging in USB.
 
 Serial output (`pio device monitor`) logs the adapter it finds, its banner,
-which BLE service it picked, and battery voltage every 10 s.
+which BLE service it picked, and battery voltage every 10 s. The same port
+carries the settings console above; its replies and the log share the screen,
+and the gauge echoes what you type because the monitor doesn't.
 
 Attach the monitor *before* resetting if you want the boot lines. The USB-C
 port is the S3's native USB, so the host has not enumerated it yet when
@@ -116,6 +157,10 @@ flashing. Run `pio run` once first so LVGL is downloaded.
 `tools/webpreview/build.sh` does the same for the settings form: it compiles the
 real `src/webpage.cpp` and writes `docs/settings-page.html` to open in a browser.
 Needs no LVGL and no board.
+
+`tools/consoletest/build.sh` runs the real `src/console.cpp` against a stub
+gauge: it types a script of commands at it, prints the transcript, and checks
+what the settings ended up as. Also needs no board.
 
 ## Update the firmware over Wi-Fi
 
