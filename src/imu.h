@@ -13,6 +13,10 @@ struct Tilt {
   // right. Zero on a straight road; a gentle highway curve is a few, a
   // roundabout tens. Valid under the same `calibrated` as roll and pitch.
   float turnRate = 0;
+  // What the car is pulling, in g, with gravity taken out. Positive latG is a
+  // right-hand corner, matching turnRate; positive accelG is pulling away and
+  // negative is braking. A slope leaks into both -- see imu.cpp.
+  float latG = 0, accelG = 0;
   bool ok = false;
   bool calibrated = false;
 };

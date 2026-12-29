@@ -9,14 +9,15 @@
 // Reads happen on the UI task, writes on the web server's task, so the web
 // side stages a whole struct and the UI task swaps it in at a safe point
 // (settings_apply) rather than editing fields underneath a running frame.
-constexpr int GAUGE_PAGES = 12;            // keep in step with the page list in ui.cpp and webpage.cpp
+constexpr int GAUGE_PAGES = 14;            // keep in step with the page list in ui.cpp and webpage.cpp
 constexpr int MAX_GAUGES = 16;             // room in the saved order, so adding a gauge doesn't change the layout
 
 // Gauges with nothing to warn about, so the settings page draws them no "warns
 // at" and no Alert box, and their alert bits are simply left set: altitude,
-// fuel economy and turn rate. A turn-rate warning would pull the screen over
-// mid-corner, which is the last moment anyone should be looking at it.
-constexpr uint16_t NO_WARNING_PAGES = (1u << 9) | (1u << 10) | (1u << 11);
+// fuel economy, turn rate, cornering and acceleration. A warning on any of the
+// last three would pull the screen over mid-corner or mid-stop, which is the
+// last moment anyone should be looking at it.
+constexpr uint16_t NO_WARNING_PAGES = (1u << 9) | (1u << 10) | (1u << 11) | (1u << 12) | (1u << 13);
 
 struct Settings {
   uint8_t backlight;  // percent

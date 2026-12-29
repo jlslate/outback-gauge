@@ -41,6 +41,8 @@ it does is also a touch gesture.
 | Fuel (%) | PID 0x2F tank level, smoothed; warns below a set level. Not every car reports it, and this one is untested |
 | Clinometer (°) | The board's accelerometer. Roll is the dial, with white needles at the furthest lean each way; pitch is the window in the middle, with white lines at the furthest nose up and down. Park level and use **Set clinometer level** on the Wi-Fi page once |
 | Turn rate (°/s) | The board's gyroscope, resolved onto the car's vertical by the same **Set clinometer level** calibration. Left of centre is a left turn; white needles hold the sharpest turn each way. The chip's zero drifts with temperature, so it is retrained whenever the rate is small — standing still or straight down a road — and the dial settles on zero by itself. No warning: one would pull the screen over mid-corner |
+| Cornering (g) | The board's accelerometer with gravity taken out, read across the car. Right of centre is a right-hand corner, the way the turn rate reads, and white needles hold the hardest each way |
+| Acceleration (g) | The same, read along the car: right of centre is pulling away, left is braking. Gravity is taken from the **Set clinometer level** attitude, because an accelerometer cannot tell gravity from acceleration — so a slope leaks into both g readings, about 0.09 g for every five degrees of tilt, and the clinometer beside them is what tells you the road is tilted |
 | Battery (V) | `ATRV`, measured by the adapter; works with the engine off |
 
 **Faults.** Every ten seconds the gauge asks the engine computer (read only, it never clears anything) whether the check-engine light is on and which fault codes are stored (PID 0x01, then service 03). Every half minute it also asks for pending codes (service 07, problems seen but not yet bad enough to light the light) and asks the transmission computer (0x7E1, if the car has one that answers) for its stored and pending codes. A stored code brings up a full-screen red CHECK ENGINE with the codes, like P0301, and any pending ones underneath; a code that is only pending shows an amber CODE PENDING. A tap or the BOOT button dismisses it and a small tag stays on the dial. A different code, or one returning after it cleared, brings the full screen back. Faults kept by other modules (ABS, airbags, EyeSight) aren't read. It isn't a gauge, so it has no row on the settings page.
@@ -99,7 +101,7 @@ force before the next line — the same path the web form takes, so the two agre
 > set coolant 225
 coolant = 225
 > set shown -altitude
-shown = 0xDFF  Boost, Coolant, Oil temperature, Intake air, Battery, Speed, Tachometer, Fuel, Clinometer, Fuel economy, Turn rate
+shown = 0x3DFF  Boost, Coolant, Oil temperature, Intake air, Battery, Speed, Tachometer, Fuel, Clinometer, Fuel economy, Turn rate, Cornering, Acceleration
 > set start fuel
 start = Fuel
 ```
@@ -107,11 +109,11 @@ start = Fuel
 Settings and gauges can be shortened to any beginning that fits only one of
 them (`set cool 225`), and gauges can be given by number — `pages` lists them.
 Masks take `all`, `none`, a list, or `+gauge` / `-gauge` to change one without
-naming the rest. `order` wants all twelve gauges, once each.
+naming the rest. `order` wants all fourteen gauges, once each.
 
 `status` prints the firmware, why it last restarted, uptime, free memory,
 battery volts, the OBD link with every reading and how old it is, stored fault
-codes, the clinometer and turn rate, and whether the access point is up. `wifi on` starts that
+codes, everything the motion sensor reads, and whether the access point is up. `wifi on` starts that
 access point without reaching for the screen.
 
 The console is in `src/console.cpp` and reads the same `Settings` struct the web

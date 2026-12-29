@@ -20,7 +20,7 @@ constexpr lv_coord_t C = LCD_SIZE / 2;  // screen center
 constexpr uint32_t WHITE = 0xFFFFFF, GREY = 0x9E9E9E, RED = 0xE53935, AMBER = 0xFB8C00, BLUE = 0x1E88E5;
 constexpr uint32_t TEXT_GREEN = 0x4CAF50, TEXT_ORANGE = 0xFF9800, TEXT_BLUE = 0x42A5F5, TEXT_PINK = 0xFF4FA3,
                    TEXT_YELLOW = 0xFFEB3B, TEXT_PURPLE = 0xBA68C8, TEXT_TEAL = 0x26C6DA, TEXT_LIME = 0xC0CA33, TEXT_SILVER = 0xE0E0E0, TEXT_MINT = 0x80CBC4, TEXT_PEACH = 0xFFAB91, TEXT_SAND = 0xFFCC80,
-                   TEXT_VIOLET = 0x9FA8DA;
+                   TEXT_VIOLET = 0x9FA8DA, TEXT_CORAL = 0xFF7043;
 #define DEG "\xC2\xB0"
 
 // Dark: black screen, coloured readouts, white ticks, orange needle. Light: white
@@ -75,6 +75,14 @@ const GaugeCfg ECONOMY = {"ECONOMY", "mpg", "%.0f", 0, 50, 1, 26, 5, {{}, {}}, F
 // the car will take on tarmac. The thin needles keep the sharpest turn each way.
 // No warning band: one would pull the screen over mid-corner.
 const GaugeCfg TURN = {"TURN\nRATE", DEG "/s", "%.0f", -90, 90, 1, 19, 3, {{}, {}}, Focus::None, TEXT_VIOLET, 2};
+// The two g readings, from the same accelerometer as the clinometer with
+// gravity taken out. Cornering reads right of centre in a right-hand corner, the
+// way the turn rate does; acceleration reads right pulling away and left
+// braking. A g lands past anything this car will do on dry tarmac, so the scale
+// stops there. Thin needles hold the hardest each way, and neither warns: a
+// warning here would pull the screen over mid-corner or mid-stop.
+const GaugeCfg CORNER = {"CORNERING", "g", "%.2f", -1, 1, 100, 21, 5, {{}, {}}, Focus::None, TEXT_CORAL, 2};
+const GaugeCfg ACCEL = {"ACCEL\nBRAKE", "g", "%.2f", -1, 1, 100, 21, 5, {{}, {}}, Focus::None, TEXT_TEAL, 2};
 const GaugeCfg VOLTS = {"BATTERY", "V", "%.1f", 10, 16, 10, 13, 2, {{10, 0, AMBER, &Settings::voltsLowWarn, false}, {0, 16, RED, &Settings::voltsHighWarn}}, Focus::Volts, TEXT_GREEN, -1};
 
 struct Gauge {
@@ -102,7 +110,7 @@ struct SettingsPage {
   lv_obj_t *screen, *caption, *headline, *caption2, *detail, *url, *foot;
 };
 
-enum : uint8_t { PAGE_BOOST, PAGE_COOLANT, PAGE_OIL, PAGE_INTAKE, PAGE_VOLTS, PAGE_SPEED, PAGE_TACH, PAGE_FUEL, PAGE_TILT, PAGE_ALTITUDE, PAGE_ECONOMY, PAGE_TURN, PAGE_COUNT, PAGE_SETTINGS = PAGE_COUNT };
+enum : uint8_t { PAGE_BOOST, PAGE_COOLANT, PAGE_OIL, PAGE_INTAKE, PAGE_VOLTS, PAGE_SPEED, PAGE_TACH, PAGE_FUEL, PAGE_TILT, PAGE_ALTITUDE, PAGE_ECONOMY, PAGE_TURN, PAGE_CORNER, PAGE_ACCEL, PAGE_COUNT, PAGE_SETTINGS = PAGE_COUNT };
 
 Gauge gauges[PAGE_COUNT];
 Face face;
@@ -194,8 +202,14 @@ void scaledTickLabels(lv_event_t *e) {
   auto *cfg = (const GaugeCfg *)lv_event_get_user_data(e);
   if (dsc->class_p != &lv_meter_class || dsc->type != LV_METER_DRAW_PART_TICK || !dsc->text) return;
   static char buf[8];
-  const int div = cfg->max >= 1000 ? 1000 : cfg->mul;   // rpm is labelled in thousands
-  lv_snprintf(buf, sizeof buf, "%d", (int)(dsc->value / div));
+  if (cfg->max >= 1000) {   // rpm and altitude are labelled in thousands
+    lv_snprintf(buf, sizeof buf, "%d", (int)(dsc->value / 1000));
+  } else if (cfg->mul >= 100) {   // a g scale, where whole numbers would leave three labels on the whole dial
+    const int tenths = (int)(dsc->value / (cfg->mul / 10));
+    lv_snprintf(buf, sizeof buf, "%s%d.%d", tenths < 0 ? "-" : "", abs(tenths) / 10, abs(tenths) % 10);
+  } else {
+    lv_snprintf(buf, sizeof buf, "%d", (int)(dsc->value / cfg->mul));
+  }
   dsc->text = buf;
 }
 
@@ -395,7 +409,11 @@ void setGauge(Gauge &g, bool isFresh, float v, bool warn, const char *status) {
       g.needleAt = at;
     }
     char buf[16];
-    if (g.cfg->track == 2) v = roundf(v) + 0.0f;   // the big font has no '+', and a lean of -0.3 shouldn't read -0
+    // The big font has no '+', and a value a whisker below zero shouldn't read
+    // "-0" or "-0.00". Rounding happens at the precision the number will be
+    // shown to, which `mul` already carries, and +0.0f turns the negative zero
+    // that leaves back into a positive one.
+    if (g.cfg->track == 2) v = roundf(v * g.cfg->mul) / g.cfg->mul + 0.0f;
     snprintf(buf, sizeof buf, g.cfg->fmt, v);
     setText(g.value, buf);
   } else {
@@ -628,6 +646,8 @@ static void buildScreens() {
   gauges[PAGE_ALTITUDE] = makeGauge(ALTITUDE);
   gauges[PAGE_ECONOMY] = makeGauge(ECONOMY);
   gauges[PAGE_TURN] = makeGauge(TURN);
+  gauges[PAGE_CORNER] = makeGauge(CORNER);
+  gauges[PAGE_ACCEL] = makeGauge(ACCEL);
   makeSettings();
   makeFaultAlert();
   makeUpdateOverlay();
@@ -695,6 +715,12 @@ static void checkTiltWarning(const Tilt &lean, const Settings &s) {
   }
   if (!tiltOverSince) tiltOverSince = millis();
   tiltWarning = millis() - tiltOverSince >= TILT_WARN_MS;
+}
+
+// The pages the board reads off its own motion sensor: they need the level
+// calibration, and nothing from the car.
+static bool fromSensors(uint8_t p) {
+  return p == PAGE_TILT || p == PAGE_TURN || p == PAGE_CORNER || p == PAGE_ACCEL;
 }
 
 // Whether a gauge's reading is fresh and past its warning threshold.
@@ -815,9 +841,11 @@ static bool reading(uint8_t p, const Telemetry &t, float &v) {
       at = lean.ok && lean.calibrated ? millis() : 0;   // read afresh every frame, so a reading is never stale
       break;
     }
-    case PAGE_TURN: {   // off the board's own gyro, so the car need not be answering
+    case PAGE_TURN:     // off the board's own sensors, so the car need not be answering
+    case PAGE_CORNER:
+    case PAGE_ACCEL: {
       const Tilt lean = imu_tilt();
-      v = lean.turnRate;
+      v = p == PAGE_TURN ? lean.turnRate : p == PAGE_CORNER ? lean.latG : lean.accelG;
       at = lean.ok && lean.calibrated ? millis() : 0;
       break;
     }
@@ -846,7 +874,7 @@ void ui_update(const Telemetry &t) {
     float v;
     // Battery voltage is read by the adapter itself, so it counts without the engine answering.
     // The clinometer's sensor is on the board, so it counts without the car answering.
-    if (!gauges[i].cfg->track || !(live || i == PAGE_VOLTS || i == PAGE_TILT || i == PAGE_TURN) || !reading(i, t, v)) continue;
+    if (!gauges[i].cfg->track || !(live || i == PAGE_VOLTS || fromSensors(i)) || !reading(i, t, v)) continue;
     const int8_t dir = gauges[i].cfg->track;
     if (dir == 2) {   // both ends, measured from level
       extreme[i] = isnan(extreme[i]) ? fmaxf(0, v) : fmaxf(extreme[i], v);
@@ -873,15 +901,18 @@ void ui_update(const Telemetry &t) {
   const char *status = statusFor(t, buf, sizeof buf);
   char held[32];
   const Gauge &g = gauges[page];
-  if (page == PAGE_TILT || page == PAGE_TURN) {   // the sensor's state, then how far it has gone each way
+  if (fromSensors(page)) {   // the sensor's state, then how far it has gone each way
     held[0] = 0;
     if (!lean.ok) status = "Motion sensor not found";
     else if (!lean.calibrated) status = "Set level on the Wi-Fi page";
     else if (!isnan(extreme[page])) {
-      if (page == PAGE_TILT)
-        snprintf(held, sizeof held, "L %d R %d  DN %d UP %d", (int)lroundf(-extremeLow[page]), (int)lroundf(extreme[page]), (int)lroundf(-face.pitchLow), (int)lroundf(face.pitchHigh));
-      else
-        snprintf(held, sizeof held, "L %d  R %d", (int)lroundf(-extremeLow[page]), (int)lroundf(extreme[page]));
+      const float lo = -extremeLow[page], hi = extreme[page];
+      switch (page) {
+        case PAGE_TILT: snprintf(held, sizeof held, "L %d R %d  DN %d UP %d", (int)lroundf(lo), (int)lroundf(hi), (int)lroundf(-face.pitchLow), (int)lroundf(face.pitchHigh)); break;
+        case PAGE_TURN: snprintf(held, sizeof held, "L %d  R %d", (int)lroundf(lo), (int)lroundf(hi)); break;
+        case PAGE_CORNER: snprintf(held, sizeof held, "L %.2f  R %.2f", lo, hi); break;
+        default: snprintf(held, sizeof held, "BRK %.2f  ACC %.2f", lo, hi); break;
+      }
       status = held;
     } else {
       status = held;

@@ -17,6 +17,7 @@ constexpr uint8_t REG_CTRL7 = 0x08;
 constexpr uint8_t REG_AX_L = 0x35;   // the six accel bytes, then the six gyro bytes, in one run
 constexpr uint8_t WHO_AM_I_QMI8658 = 0x05;
 constexpr float GYRO_LSB_PER_DPS = 32768.0f / 256.0f;   // for the +/-256 dps range set in CTRL3
+constexpr float ACCEL_LSB_PER_G = 32768.0f / 4.0f;      // for the +/-4 g range set in CTRL2
 
 struct Vec {
   float x, y, z;
@@ -173,6 +174,16 @@ Tilt imu_tilt() {
   // positive rate about "up" turns the nose to the left; the sign is flipped
   // here to read a right turn as positive, the way a driver would say it.
   t.turnRate = -dot(spin + (-spinZero), upAxis);
+
+  // What the car is pulling, once gravity is taken out. Gravity is taken as the
+  // calibrated attitude rather than as the live reading: an accelerometer
+  // cannot tell the two apart, so subtracting the live reading would leave
+  // nothing at all. The cost is that a slope leaks in -- a road tilted five
+  // degrees shows about 0.09 g the car is not really pulling -- and the
+  // clinometer beside it is what tells you the road is tilted.
+  const Vec pull = filt + (-(ACCEL_LSB_PER_G * upAxis));
+  t.latG = -dot(pull, left) / ACCEL_LSB_PER_G;   // positive into a right-hand corner, the way turnRate reads
+  t.accelG = dot(pull, fwd) / ACCEL_LSB_PER_G;   // positive pulling away, negative braking
   return t;
 }
 

@@ -15,9 +15,6 @@
 
 namespace {
 
-// Altitude and fuel economy warn of nothing, so their alert bits stay set; the
-// Wi-Fi form leaves them out of its checkbox list for the same reason.
-constexpr uint16_t NO_WARNING = 3u << 9;
 constexpr uint16_t ALL_PAGES = (1u << GAUGE_PAGES) - 1;
 
 // Long enough for the widest value: every gauge name in one list.
@@ -364,7 +361,7 @@ void cmdSet(char *arg) {
         Serial.printf("%s: all, none, a list of gauges, or +gauge / -gauge to change one\n", f.key);
         return;
       }
-      if (f.off == AT(alertMask)) m |= NO_WARNING;   // the two that never warn keep their bits
+      if (f.off == AT(alertMask)) m |= NO_WARNING_PAGES;   // the gauges that never warn keep their bits
       setMask(s, f, m);
       break;
     }
@@ -434,7 +431,7 @@ void cmdPages() {
   for (int i = 0; i < GAUGE_PAGES; i++) place[s.order[i] < GAUGE_PAGES ? s.order[i] : 0] = (uint8_t)i;
   Serial.println("   #  gauge              shown  alert  order");
   for (int i = 0; i < GAUGE_PAGES; i++) {
-    const bool warns = !(NO_WARNING >> i & 1);
+    const bool warns = !(NO_WARNING_PAGES >> i & 1);
     Serial.printf("  %2d  %-18s %5s  %5s  %5d%s\n", i, PAGE_NAMES[i], s.pageMask >> i & 1 ? "yes" : "no",
                   !warns ? "-" : s.alertMask >> i & 1 ? "yes" : "no", place[i] + 1,
                   s.startPage == i ? "  <- start" : "");
@@ -504,8 +501,9 @@ void cmdStatus() {
   const Tilt lean = imu_tilt();
   if (!lean.ok) Serial.println("  tilt         no IMU");
   else
-    Serial.printf("  tilt         roll %+.1f, pitch %+.1f, turning %+.1f deg/s%s\n", lean.roll, lean.pitch,
-                  lean.turnRate, lean.calibrated ? "" : "  (not levelled yet: run `level` parked on the flat)");
+    Serial.printf("  tilt         roll %+.1f, pitch %+.1f, turning %+.1f deg/s, %+.2f g lateral, %+.2f g fore-aft%s\n",
+                  lean.roll, lean.pitch, lean.turnRate, lean.latG, lean.accelG,
+                  lean.calibrated ? "" : "  (not levelled yet: run `level` parked on the flat)");
 
   if (webconfig_starting()) Serial.println("  wifi         starting (taking the radio off the adapter)");
   else if (webconfig_failed()) Serial.println("  wifi         the last attempt didn't come up");

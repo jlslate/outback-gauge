@@ -122,7 +122,7 @@ int main() {
   send("set shown all");
 
   send("set alerts none");
-  check("the two that never warn keep their bits", settings().alertMask == 3u << 9);
+  check("the gauges that never warn keep their bits", settings().alertMask == NO_WARNING_PAGES);
   send("set alerts all");
 
   send("set start fuel");
@@ -131,8 +131,8 @@ int main() {
   check("start is back to the last gauge", settings().startPage == START_LAST);
 
   send("set order boost,coolant");
-  check("a short order is refused", settings().order[0] == 9);   // still the alphabetical default
-  send("set order boost,coolant,oil,intake,battery,speed,tach,fuel,clinometer,altitude,fuel economy,turn rate");
+  check("a short order is refused", settings().order[0] == settings_defaults().order[0]);   // still the alphabetical default
+  send("set order boost,coolant,oil,intake,battery,speed,tach,fuel,clinometer,altitude,fuel economy,turn rate,cornering,acceleration");
   check("a whole order lands", settings().order[0] == 0 && settings().order[GAUGE_PAGES - 1] == GAUGE_PAGES - 1);
 
   send("pages");
