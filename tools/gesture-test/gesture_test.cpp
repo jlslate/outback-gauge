@@ -9,7 +9,7 @@ const char *name(TouchEvent e) {
 }
 struct Sample { bool report, down; int x, y; };
 // Polls every 20 ms; returns all non-None events in order.
-std::string run(const std::vector<Sample> &s, int tailPolls = 20) {
+std::string run(const std::vector<Sample> &s, int tailPolls = 30) {
   GestureDetector g; std::string out; uint32_t t = 1000;
   auto feed = [&](Sample v) { TouchEvent e = g.step(v.report, v.down, v.x, v.y, t); if (e != TouchEvent::None) out += std::string(out.empty() ? "" : ",") + name(e); t += 20; };
   for (auto v : s) feed(v);
@@ -43,9 +43,17 @@ int main() {
     {"tap then hold is just a tap and a hold", hold(4, 200, 200) + lift(200, 200) + std::vector<Sample>(5, {false,false,0,0}) + hold(40, 200, 200) + lift(200, 200), "Tap,Hold"},
     {"slow double tap", hold(4, 200, 200) + lift(200, 200) + std::vector<Sample>(15, {false,false,0,0}) + hold(4, 150, 150) + lift(150, 150), "Tap,DoubleTap"},
     {"deliberate double tap, 450 ms between taps", hold(5, 200, 200) + lift(200, 200) + std::vector<Sample>(22, {false,false,0,0}) + hold(5, 150, 150) + lift(150, 150), "Tap,DoubleTap"},
-    {"double tap, no lift reports (ended by report gaps)", hold(4, 200, 200) + std::vector<Sample>(12, {false,false,0,0}) + hold(4, 150, 150), "Tap,DoubleTap"},
+    {"double tap, no lift reports (ended by report gaps)", hold(4, 200, 200) + std::vector<Sample>(25, {false,false,0,0}) + hold(4, 150, 150), "Tap,DoubleTap"},
     {"two taps just too far apart", hold(4, 200, 200) + lift(200, 200) + std::vector<Sample>(40, {false,false,0,0}) + hold(4, 200, 200) + lift(200, 200), "Tap,Tap"},
     {"hold ends a press at 700 ms", hold(35, 200, 200) + lift(200, 200), "Hold"},
+    // A fingertip rolls while it waits: 2.7 mm of allowance was not enough for a
+    // two-second press and the Wi-Fi page often would not open.
+    {"long press with the fingertip rolling 55 px", drag(200, 200, 255, 215, 105), "LongPress"},
+    {"long press rolling past what a tap may wander", drag(200, 200, 180, 240, 110), "LongPress"},
+    {"a hold that rolls 35 px is still a hold", drag(200, 200, 235, 210, 40) + lift(235, 210), "Hold"},
+    {"a slow swipe still beats the looser hold", drag(200, 80, 205, 160, 35) + lift(205, 160), "SwipeDown"},
+    {"long press survives a 300 ms report gap", hold(50, 200, 200) + std::vector<Sample>(15, {false,false,0,0}) + hold(60, 200, 200), "LongPress"},
+    {"a gap mid-press no longer splits it into a hold", hold(40, 200, 200) + std::vector<Sample>(9, {false,false,0,0}) + hold(70, 200, 200), "LongPress"},
     {"triple tap", hold(4, 200, 200) + lift(200, 200) + std::vector<Sample>(5, {false,false,0,0}) + hold(4, 150, 150) + lift(150, 150) + std::vector<Sample>(5, {false,false,0,0}) + hold(4, 150, 150) + lift(150, 150), "Tap,DoubleTap,Tap"},
   };
   int fails = 0;
