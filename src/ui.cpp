@@ -110,7 +110,10 @@ UpdateOverlay updateOverlay;
 uint8_t page = PAGE_BOOST;
 uint32_t shownAt = 0;  // when the current page came up, for auto-rotate
 uint8_t cameFrom = PAGE_BOOST;    // the page before the last tap, for undoing it on a double tap
-uint8_t returnPage = PAGE_BOOST;  // where the settings page goes back to
+// Where the settings page goes back to. It is a wish, not a promise: the gauge
+// it names may have been switched off from the settings page itself, so every
+// way back runs it through visibleFrom().
+uint8_t returnPage = PAGE_BOOST;
 float extremeLow[PAGE_COUNT];   // the lowest reading, for gauges that track both ends
 float extreme[PAGE_COUNT];   // highest or lowest reading since the last reset, per gauge that tracks one; NAN until there is one
 uint32_t toastUntil = 0;
@@ -818,7 +821,7 @@ void ui_update(const Telemetry &t) {
   // up. A failure holds the page for a few seconds for the same reason.
   if (page == PAGE_SETTINGS && !webconfig_active() && !webconfig_starting() &&
       !(webconfig_failed() && millis() - shownAt < 4000))
-    showPage(returnPage);
+    showPage(visibleFrom(returnPage));
   const Tilt lean = imu_tilt();
   checkTiltWarning(lean, s);
   const bool alarmed = checkAlarms(t, s);
@@ -972,7 +975,7 @@ void ui_hold() {
 void ui_longPress() {
   if (page == PAGE_SETTINGS) {
     webconfig_stop();
-    showPage(returnPage);
+    showPage(visibleFrom(returnPage));
     return;
   }
   webconfig_start();   // asks; the radio handover takes a few seconds
