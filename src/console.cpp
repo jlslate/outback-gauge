@@ -469,6 +469,7 @@ const char *linkText(ObdState st) {
     case ObdState::NoEcu: return "adapter up, car not answering";
     case ObdState::Live: return "live";
     case ObdState::Simulated: return "simulated data";
+    case ObdState::RadioOff: return "radio lent to the settings page";
   }
   return "?";
 }
@@ -506,7 +507,9 @@ void cmdStatus() {
     Serial.printf("  tilt         roll %+.1f, pitch %+.1f%s\n", lean.roll, lean.pitch,
                   lean.calibrated ? "" : "  (not levelled yet: run `level` parked on the flat)");
 
-  if (!webconfig_active()) Serial.println("  wifi         off");
+  if (webconfig_starting()) Serial.println("  wifi         starting (taking the radio off the adapter)");
+  else if (webconfig_failed()) Serial.println("  wifi         the last attempt didn't come up");
+  else if (!webconfig_active()) Serial.println("  wifi         off");
   else {
     char left[16];
     windowLeft(left, sizeof left);
@@ -529,17 +532,27 @@ void cmdWifi(const char *arg) {
   }
   if (!strcmp(n, "on")) {
     webconfig_start();
+    if (webconfig_starting()) {
+      Serial.println("wifi: starting. BLE is torn down first to free the memory the access point needs,");
+      Serial.println("     which takes a few seconds; run `wifi` again to see it. The OBD link is down");
+      Serial.println("     until the window closes, and the gauge keeps showing its gauge.");
+      return;
+    }
     if (!webconfig_active()) {
       Serial.println("wifi: the access point didn't come up");
       return;
     }
-    Serial.println("wifi: on. The OBD link pauses while it is up, and the gauge keeps showing its gauge.");
+    Serial.println("wifi: on. The OBD link is down while it is up, and the gauge keeps showing its gauge.");
   } else if (n[0]) {
     Serial.println("wifi [on|off]");
     return;
   }
+  if (webconfig_starting()) {
+    Serial.println("wifi: starting");
+    return;
+  }
   if (!webconfig_active()) {
-    Serial.println("wifi: off");
+    Serial.println(webconfig_failed() ? "wifi: off (the last attempt didn't come up)" : "wifi: off");
     return;
   }
   char left[16];

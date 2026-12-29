@@ -19,6 +19,10 @@
 
 void imu_requestLevel() {}   // no sensor on the bench build
 
+// No BLE task on the bench build, so the radio is already the access point's.
+bool obd_radioOff(uint32_t) { return true; }
+void obd_radioOn() {}
+
 namespace {
 
 void dump() {

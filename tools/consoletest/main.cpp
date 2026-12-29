@@ -51,10 +51,15 @@ Tilt imu_tilt() {
 bool levelAsked = false;
 void imu_requestLevel() { levelAsked = true; }
 
-bool wifiUp = false;
-void webconfig_start() { wifiUp = true; }
-void webconfig_stop() { wifiUp = false; }
+// Starting is asynchronous on the gauge: the BLE radio is handed over first.
+// Model that here, so the console's "starting" path is the one under test.
+bool wifiUp = false, wifiStarting = false;
+void webconfig_start() { wifiStarting = !wifiUp; }
+void webconfig_stop() { wifiUp = wifiStarting = false; }
 bool webconfig_active() { return wifiUp; }
+bool webconfig_starting() { return wifiStarting; }
+bool webconfig_failed() { return false; }
+void wifiFinishStarting() { wifiStarting = false, wifiUp = true; }   // what the server task would do
 bool webconfig_waitingForClient() { return false; }
 int webconfig_updatePercent() { return -1; }
 uint32_t webconfig_secondsLeft() { return 9 * 60 + 12; }
@@ -134,8 +139,13 @@ int main() {
   send("status");
   send("wifi");
   send("wifi on");
+  check("wifi was asked to start", webconfig_starting() && !webconfig_active());
+  send("wifi");
+  wifiFinishStarting();
+  send("wifi");
   check("wifi came up", webconfig_active());
   send("wifi off");
+  check("wifi went away", !webconfig_active() && !webconfig_starting());
   send("level");
   check("level was asked for", levelAsked);
 

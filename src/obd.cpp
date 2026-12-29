@@ -117,6 +117,12 @@ bool isStandardService(BLEUUID uuid) {
   return false;
 }
 
+// Set by obd_radioOff()/obd_radioOn() from the config server's task; read here.
+// radioIsOff says the stack is actually down, so the caller knows when it may
+// bring Wi-Fi up.
+volatile bool radioOffRequested = false;
+volatile bool radioIsOff = false;
+
 bool scanFor(BLEAdvertisedDevice &out) {
   // A scan this aggressive leaves the radio almost no time for Wi-Fi, and the
   // access point's join handshake times out. No adapter is needed to change settings.
@@ -570,6 +576,7 @@ void runSession() {
   int failures = 0;
 
   while (linkUp()) {
+    if (radioOffRequested) return;   // give the radio up now, not at the end of the drive
     // The radio is shared with Wi-Fi, and a phone joining the access point while the adapter is
     // polled flat out can time out. Hold the questions until it has joined.
     if (webconfig_waitingForClient()) {
@@ -624,23 +631,54 @@ void runSession() {
 
 #endif  // OBD_SIMULATE
 
-void obdTask(void *) {
-#if OBD_SIMULATE
-  simulate();
-#else
+#if !OBD_SIMULATE
+// Build the BLE stack. Called at startup and again every time the config page
+// hands the radio back, so nothing here may be a one-shot.
+void bleUp() {
   BLEDevice::init("OutbackGauge");
 #if OBD_BONDING
   // Bond on connect: some adapters (the OBDLink CX included, as far as we know)
   // accept the link but ignore commands until it is encrypted.
-  BLEDevice::setSecurityCallbacks(new PairingLog());
-  auto *sec = new BLESecurity();
-  sec->setAuthenticationMode(ESP_LE_AUTH_BOND);
-  sec->setCapability(ESP_IO_CAP_NONE);
-  sec->setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
-  sec->setRespEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
+  // Static rather than new: the stack is built again after every config
+  // session, and a fresh pair of these each time would never be freed.
+  static PairingLog pairingLog;
+  BLEDevice::setSecurityCallbacks(&pairingLog);
+  BLESecurity sec;   // its setters apply at once, so it need not outlive this call
+  sec.setAuthenticationMode(ESP_LE_AUTH_BOND);
+  sec.setCapability(ESP_IO_CAP_NONE);
+  sec.setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
+  sec.setRespEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
 #endif
+}
+
+// Hand the radio's memory back. Only called from the task's own loop, where
+// nothing is inside a BLE call.
+void bleDown() {
+  if (linkUp()) client->disconnect();
+  // deinit takes the client's registration with it, so the cached pointer and
+  // the characteristic found through it must not be reused.
+  client = nullptr;
+  txChar = nullptr;
+  if (rx) xStreamBufferReset(rx);
+  BLEDevice::deinit(false);   // reversible: the controller's memory stays claimable
+}
+#endif
+
+void obdTask(void *) {
+#if OBD_SIMULATE
+  simulate();
+#else
+  bleUp();
   rx = xStreamBufferCreate(1024, 1);
   for (;;) {
+    if (radioOffRequested) {   // the config page wants the radio
+      bleDown();
+      setState(ObdState::RadioOff, "");
+      radioIsOff = true;
+      while (radioOffRequested) vTaskDelay(pdMS_TO_TICKS(100));
+      radioIsOff = false;
+      bleUp();
+    }
     setState(ObdState::Scanning, "");
     BLEAdvertisedDevice dev;
     if (!scanFor(dev)) {
@@ -677,4 +715,23 @@ Telemetry obd_snapshot() {
 
 void obd_setFocus(Focus f) {
   focus = f;
+}
+
+bool obd_radioOff(uint32_t timeoutMs) {
+#if OBD_SIMULATE
+  (void)timeoutMs;
+  return true;   // no radio to hand over
+#else
+  radioOffRequested = true;
+  const uint32_t until = millis() + timeoutMs;
+  while (!radioIsOff && (int32_t)(until - millis()) > 0) vTaskDelay(pdMS_TO_TICKS(50));
+  if (!radioIsOff) radioOffRequested = false;   // it never parked; let it carry on
+  return radioIsOff;
+#endif
+}
+
+void obd_radioOn() {
+#if !OBD_SIMULATE
+  radioOffRequested = false;
+#endif
 }

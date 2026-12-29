@@ -56,15 +56,22 @@ is polled in rotation every 400 ms.
 Warning thresholds, backlight and the auto-rotate timing are edited from a web
 page the gauge serves itself, so retuning them doesn't need a reflash.
 
-Press and hold for two seconds on any gauge. The gauge brings up an access
-point and shows its name, password and address on screen; join it from a phone
-and the form should open on its own, or go to `http://192.168.4.1`. Saved values
-live in NVS and survive a reboot.
+Press and hold for two seconds on any gauge. The page says "Wi-Fi starting..."
+for a few seconds, then shows the network's name, password and address; join it
+from a phone and the form should open on its own, or go to `http://192.168.4.1`.
+Saved values live in NVS and survive a reboot.
 
-The access point is deliberately not always on. Wi-Fi and BLE share the one
-2.4 GHz radio, so leaving it up would cost the OBD link latency every drive for
-no benefit. It shuts itself off ten minutes after the last request; a long press
-stops it sooner.
+The access point is deliberately not always on, and while it is up the OBD link
+is not merely idle but gone: the gauge tears the BLE stack down and puts it back
+afterwards, and the gauge's status line says "Radio lent to the settings page"
+meanwhile. That is what the few seconds of "Wi-Fi starting..." are. Wi-Fi and
+BLE share the one 2.4 GHz radio, and they also share the internal DRAM: an
+access point needs about 47 KB of it and BLE sits on some 70 KB, which between
+them is more than the chip has to give. With both up, `wifi_softap_start` runs
+out of memory and aborts the chip from inside Wi-Fi's own task, where no error
+check of ours can catch it. Nothing is lost by handing the radio over, since the
+gauge cannot read the car over a radio that is serving a web page. It shuts
+itself off ten minutes after the last request; a long press stops it sooner.
 
 Everything applies the moment you save except rotating the picture, which LVGL
 only reads when the display driver is registered, so the page offers a reboot

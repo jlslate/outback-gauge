@@ -168,6 +168,7 @@ const char *statusFor(const Telemetry &t, char *buf, size_t n) {
     case ObdState::Initializing: return "Starting adapter";
     case ObdState::NoEcu: return "Adapter ready: start car";
     case ObdState::Simulated: return "SIMULATED DATA";
+    case ObdState::RadioOff: return "Radio lent to the settings page";
     case ObdState::Live: break;
   }
   return "";
@@ -414,11 +415,13 @@ void updateSettings() {
   SettingsPage &p = settingsPage;
   if (!webconfig_active()) {
     setText(p.caption, "");
-    setText(p.headline, "Wi-Fi off");
+    setText(p.headline, webconfig_starting() ? "Wi-Fi starting..."
+                        : webconfig_failed() ? "Wi-Fi didn't start"
+                                             : "Wi-Fi off");
     setText(p.caption2, "");
     setText(p.detail, "");
     setText(p.url, "");
-    setText(p.foot, "Wi-Fi starting...");
+    setText(p.foot, webconfig_starting() ? "taking the radio off the adapter" : "hold 2s to go back");
     return;
   }
   const uint32_t left = webconfig_secondsLeft();
@@ -966,13 +969,7 @@ void ui_longPress() {
     showPage(returnPage);
     return;
   }
-  webconfig_start();
-  if (!webconfig_active()) {   // the radio didn't come up; stay on the gauge and say so
-    toastText = "Wi-Fi didn't start";
-    toastColor = RED;
-    toastUntil = millis() + 3000;
-    return;
-  }
+  webconfig_start();   // asks; the radio handover takes a few seconds
   returnPage = page;
   showPage(PAGE_SETTINGS);
 }

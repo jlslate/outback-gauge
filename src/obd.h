@@ -9,6 +9,7 @@ enum class ObdState : uint8_t {
   NoEcu,         // adapter is up but the car isn't answering (ignition off)
   Live,
   Simulated,
+  RadioOff,      // handed the radio to the config page; BLE is torn down meanwhile
 };
 
 // Which reading to poll as fast as possible; the rest are polled in rotation.
@@ -40,3 +41,12 @@ struct Telemetry {
 void obd_start();  // runs the BLE/ELM327 client on its own task (core 0)
 Telemetry obd_snapshot();
 void obd_setFocus(Focus f);
+
+// Bringing the Wi-Fi access point up needs about 47 KB of internal DRAM, and
+// Bluedroid holds roughly 70 KB of it. With both up, wifi_softap_start aborts
+// the chip from inside Wi-Fi's own task, where nothing here can catch it. The
+// gauge cannot read the car over a radio that is serving a web page anyway, so
+// the config page borrows it: obd_radioOff() parks the BLE task outside every
+// BLE call and tears the stack down, obd_radioOn() lets it build it again.
+bool obd_radioOff(uint32_t timeoutMs);  // false if the task would not park in time; nothing was torn down
+void obd_radioOn();
