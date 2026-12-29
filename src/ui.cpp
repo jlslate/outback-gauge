@@ -967,7 +967,12 @@ void ui_longPress() {
     return;
   }
   webconfig_start();
-  if (!webconfig_active()) return;  // the radio didn't come up; stay on the gauge
+  if (!webconfig_active()) {   // the radio didn't come up; stay on the gauge and say so
+    toastText = "Wi-Fi didn't start";
+    toastColor = RED;
+    toastUntil = millis() + 3000;
+    return;
+  }
   returnPage = page;
   showPage(PAGE_SETTINGS);
 }

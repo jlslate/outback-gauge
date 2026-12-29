@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <DNSServer.h>
+#include <esp_heap_caps.h>
 #include <esp_mac.h>
 #include <Update.h>
 #include <WebServer.h>
@@ -21,6 +22,16 @@ constexpr uint32_t WINDOW_MS = WEBCONFIG_MINUTES * 60UL * 1000UL;
 WebServer server(80);
 DNSServer dns;
 TaskHandle_t taskHandle = nullptr;
+
+// The server's stack is reserved here instead of being carved off the heap when
+// the access point comes up. Creating the task at each start used to fail
+// outright: with BLE up and the Wi-Fi stack just initialised there is no
+// contiguous 12 KB of internal DRAM left, xTaskCreatePinnedToCore returned
+// pdFAIL, and the page never appeared -- the gauge gave no sign of it either.
+// Static memory costs the 12 KB the whole time the gauge is on and always works.
+constexpr uint32_t STACK_WORDS = 12288 / sizeof(StackType_t);
+StackType_t taskStack[STACK_WORDS];
+StaticTask_t taskTcb;
 volatile bool running = false;
 volatile bool stopRequested = false;
 volatile uint32_t stopAt = 0;
@@ -186,40 +197,43 @@ void handleNotFound() {
 }
 
 void task(void *) {
-  // Routes live on the server object, which outlives each start/stop cycle;
-  // registering them again every time would stack up duplicate handlers.
-  static bool routed = false;
-  if (!routed) {
-    server.on("/", handleRoot);
-    server.on("/save", HTTP_POST, handleSave);
-    server.on("/defaults", HTTP_POST, handleDefaults);
-    server.on("/level", HTTP_POST, handleLevel);
-    server.on("/update", HTTP_POST, handleUpdate, handleUpdateChunk);
-    server.on("/reboot", HTTP_POST, handleReboot);
-    server.on("/stop", HTTP_POST, handleStop);
-    server.onNotFound(handleNotFound);
-    routed = true;
+  // Routes live on the server object, which outlives every start/stop cycle, so
+  // they are registered once here and never again.
+  server.on("/", handleRoot);
+  server.on("/save", HTTP_POST, handleSave);
+  server.on("/defaults", HTTP_POST, handleDefaults);
+  server.on("/level", HTTP_POST, handleLevel);
+  server.on("/update", HTTP_POST, handleUpdate, handleUpdateChunk);
+  server.on("/reboot", HTTP_POST, handleReboot);
+  server.on("/stop", HTTP_POST, handleStop);
+  server.onNotFound(handleNotFound);
+
+  // One task for the life of the gauge: it sleeps here between sessions rather
+  // than deleting itself and being created again, which with a static stack
+  // would mean handing the same buffers to a new task while the idle task was
+  // still unpicking the old one.
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+    server.begin();
+    dns.setErrorReplyCode(DNSReplyCode::NoError);
+    dns.start(53, "*", AP_IP);
+
+    while (!stopRequested && (int32_t)(stopAt - millis()) > 0) {
+      if (!clientSeen && WiFi.softAPgetStationNum() > 0) clientSeen = true;
+      dns.processNextRequest();
+      server.handleClient();
+      delay(2);
+    }
+
+    dns.stop();
+    server.stop();
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_OFF);  // hands the Wi-Fi stack's RAM back to BLE and LVGL
+    Serial.println("[WEB] access point stopped");
+
+    running = false;
   }
-  server.begin();
-  dns.setErrorReplyCode(DNSReplyCode::NoError);
-  dns.start(53, "*", AP_IP);
-
-  while (!stopRequested && (int32_t)(stopAt - millis()) > 0) {
-    if (!clientSeen && WiFi.softAPgetStationNum() > 0) clientSeen = true;
-    dns.processNextRequest();
-    server.handleClient();
-    delay(2);
-  }
-
-  dns.stop();
-  server.stop();
-  WiFi.softAPdisconnect(true);
-  WiFi.mode(WIFI_OFF);  // hands the Wi-Fi stack's RAM back to BLE and LVGL
-  Serial.println("[WEB] access point stopped");
-
-  running = false;
-  taskHandle = nullptr;
-  vTaskDelete(nullptr);
 }
 
 }  // namespace
@@ -228,6 +242,17 @@ void webconfig_start() {
   if (running) {
     keepAlive();
     return;
+  }
+
+  // Before the radio, so a gauge that somehow cannot have the task at all says
+  // so without leaving an access point behind. With static buffers the only way
+  // this fails is if they are null, which they are not.
+  if (!taskHandle) {
+    taskHandle = xTaskCreateStaticPinnedToCore(task, "webcfg", STACK_WORDS, nullptr, 1, taskStack, &taskTcb, 1);
+    if (!taskHandle) {
+      Serial.println("[WEB] could not start the server task");
+      return;
+    }
   }
 
   WiFi.mode(WIFI_AP);
@@ -240,7 +265,9 @@ void webconfig_start() {
 
   WiFi.softAPConfig(AP_IP, AP_IP, IPAddress(255, 255, 255, 0));
   if (!WiFi.softAP(ssid, password)) {
-    Serial.println("[WEB] access point failed to start");
+    Serial.printf("[WEB] access point failed to start (%u KB internal free, largest block %u KB)\n",
+                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                  (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
     WiFi.mode(WIFI_OFF);
     return;
   }
@@ -256,13 +283,7 @@ void webconfig_start() {
   // anything else here, and sharing the loop stack with it is what corrupted
   // the display in sensecap-camera-viewer. It also keeps the UI at 50 Hz while
   // a page loads.
-  if (xTaskCreatePinnedToCore(task, "webcfg", 12288, nullptr, 1, &taskHandle, 1) != pdPASS) {
-    Serial.println("[WEB] could not start the server task");
-    WiFi.softAPdisconnect(true);
-    WiFi.mode(WIFI_OFF);
-    running = false;
-    return;
-  }
+  xTaskNotifyGive(taskHandle);
   Serial.printf("[WEB] \"%s\" / %s on %s for %d min\n", ssid, password, url, WEBCONFIG_MINUTES);
 }
 
