@@ -15,11 +15,16 @@ void obd_setFocus(Focus) {}
 static Tilt fakeTilt;
 Tilt imu_tilt() { return fakeTilt; }
 
-// No radio here; the settings page just needs something to lay out.
+// No radio here; the settings page just needs something to lay out. The real
+// start is asynchronous -- the access point comes up a second or so after the
+// hold, once BLE has let go of the radio -- but for a still picture it is up at
+// once, and the "starting" state is never drawn.
 static bool apUp = false;
 void webconfig_start() { apUp = true; }
 void webconfig_stop() { apUp = false; }
 bool webconfig_active() { return apUp; }
+bool webconfig_starting() { return false; }
+bool webconfig_failed() { return false; }
 bool webconfig_waitingForClient() { return false; }
 static int fakeUpdate = -1;
 int webconfig_updatePercent() { return fakeUpdate; }
@@ -75,32 +80,32 @@ int main() {
   t.coolantAt = t.oilAt = t.intakeAt = t.voltsAt = s;
 
   fakeTilt.ok = fakeTilt.calibrated = true;
-  fakeTilt.roll = 14; fakeTilt.pitch = 9; ui_update(t);          // the maximums
-  fakeTilt.roll = -11; fakeTilt.pitch = -6; ui_update(t);
-  fakeTilt.roll = 12; fakeTilt.pitch = 5;
-  for (int page = 0; page < 11; page++) {
+  fakeTilt.roll = 14; fakeTilt.pitch = 9; fakeTilt.turnRate = 47; ui_update(t);          // the maximums
+  fakeTilt.roll = -11; fakeTilt.pitch = -6; fakeTilt.turnRate = -31; ui_update(t);
+  fakeTilt.roll = 12; fakeTilt.pitch = 5; fakeTilt.turnRate = 24;
+  for (int page = 0; page < GAUGE_PAGES; page++) {
     ui_update(t); capture(page); ui_nextPage();
   }
   // Boost page again while still searching for the adapter.
   Telemetry idle; idle.state = ObdState::Scanning;
-  ui_update(idle); capture(11);
+  ui_update(idle); capture(12);
 
   // Settings page with the access point up, which is the crowded layout.
   ui_longPress();
-  ui_update(t); capture(12);
+  ui_update(t); capture(13);
 
-  fakeUpdate = 45; ui_update(t); capture(13);   // a firmware update arriving
+  fakeUpdate = 45; ui_update(t); capture(14);   // a firmware update arriving
   fakeUpdate = -1; ui_update(t);
 
   // The car reports a stored fault: the whole screen first, then the small tag once it is dismissed.
   ui_longPress();  // back to a gauge
   t.faultAt = now_ms; t.milOn = true; t.dtcCount = 2; strcpy(t.dtcCodes, "P0301 P0420");
-  ui_update(t); capture(14);
-  ui_tap(); ui_update(t); capture(15);
+  ui_update(t); capture(15);
+  ui_tap(); ui_update(t); capture(16);
   strcpy(t.pendingCodes, "P0171");   // stored and pending together
-  ui_update(t); capture(16);
-  ui_tap(); t.milOn = false; t.dtcCount = 0; t.dtcCodes[0] = 0;   // only a pending code
   ui_update(t); capture(17);
+  ui_tap(); t.milOn = false; t.dtcCount = 0; t.dtcCodes[0] = 0;   // only a pending code
+  ui_update(t); capture(18);
 
   FILE *f = fopen("gauges.ppm", "wb");
   fprintf(f, "P6\n%d %d\n255\n", W, H); fwrite(sheet.data(), 1, sheet.size(), f); fclose(f);

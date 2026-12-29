@@ -137,7 +137,7 @@ String render(const Settings &s, const char *note) {
       default: o += "<span class=none>none</span>";
     }
     o += "<td>";
-    if (i < 9) {   // altitude and fuel economy have no warning to switch off
+    if (!(NO_WARNING_PAGES & (1u << i))) {   // some gauges have no warning to switch off
       o += "<input type=checkbox name=al";
       o += String(i);
       o += s.alertMask & (1u << i) ? " checked>" : ">";

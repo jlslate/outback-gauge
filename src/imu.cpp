@@ -12,9 +12,11 @@ namespace {
 constexpr uint8_t REG_WHO_AM_I = 0x00;
 constexpr uint8_t REG_CTRL1 = 0x02;
 constexpr uint8_t REG_CTRL2 = 0x03;
+constexpr uint8_t REG_CTRL3 = 0x04;
 constexpr uint8_t REG_CTRL7 = 0x08;
-constexpr uint8_t REG_AX_L = 0x35;
+constexpr uint8_t REG_AX_L = 0x35;   // the six accel bytes, then the six gyro bytes, in one run
 constexpr uint8_t WHO_AM_I_QMI8658 = 0x05;
+constexpr float GYRO_LSB_PER_DPS = 32768.0f / 256.0f;   // for the +/-256 dps range set in CTRL3
 
 struct Vec {
   float x, y, z;
@@ -30,8 +32,21 @@ Vec unit(Vec a) { return (1.0f / len(a)) * a; }
 
 int addr = -1;
 Vec filt = {0, 0, 0};  // low-passed raw accel counts; at rest it points up
+Vec spin = {0, 0, 0};  // low-passed rotation rate, degrees per second, chip axes
+Vec spinZero = {0, 0, 0};  // where the gyro reads when nothing is turning
 bool primed = false;
 volatile bool levelRequested = false;
+
+// A gyro's zero wanders with temperature, so a rate read straight off the chip
+// would sit a few degrees per second off true and stay there. Whenever the raw
+// rate is small -- standing still, or straight down a road -- the reading
+// creeps into the zero. The test is on the raw rate rather than the corrected
+// one on purpose: a zero that has drifted can still never lock itself out of
+// being retrained. A real corner is far above the threshold, so a turn is never
+// mistaken for the new zero; a curve gentler than the threshold does slowly
+// train it, which costs a degree or two on a reading that is near zero anyway.
+constexpr float ZERO_RATE_DPS = 15.0f;
+constexpr float ZERO_K = 1.0f / (30.0f * 50.0f);   // about a 30-second pull, at the 50 Hz update rate
 
 bool calibrated = false;
 Vec fwd = {0, 0, 0}, left = {0, 0, 0}, upAxis = {0, 0, 0};  // the car's forward, left and up axes, in the chip's frame
@@ -85,7 +100,8 @@ bool imu_init() {
 
   writeReg(REG_CTRL1, 0x40);  // register address auto-increment
   writeReg(REG_CTRL2, 0x16);  // accel +/-4 g, ~117 Hz
-  writeReg(REG_CTRL7, 0x01);  // accel on, gyro off
+  writeReg(REG_CTRL3, 0x46);  // gyro +/-256 dps, ~112 Hz: far more than a car turns, and still 128 counts a degree
+  writeReg(REG_CTRL7, 0x03);  // accel and gyro both on
 
   Preferences prefs;
   prefs.begin("gauge", true);
@@ -101,16 +117,28 @@ bool imu_init() {
 
 void imu_update() {
   if (addr < 0) return;
-  uint8_t b[6];
+  // Auto-increment is on and the gyro's registers follow the accelerometer's,
+  // so one transaction brings back both, read at the same instant.
+  uint8_t b[12];
   if (!readRegs(REG_AX_L, b, sizeof b)) return;
-  const Vec a = {(float)(int16_t)(b[1] << 8 | b[0]), (float)(int16_t)(b[3] << 8 | b[2]), (float)(int16_t)(b[5] << 8 | b[4])};
+  auto axis = [&b](int i) { return (float)(int16_t)(b[i * 2 + 1] << 8 | b[i * 2]); };
+  const Vec a = {axis(0), axis(1), axis(2)};
+  const Vec w = (1.0f / GYRO_LSB_PER_DPS) * Vec{axis(3), axis(4), axis(5)};
   if (!primed) {
     filt = a;
+    spin = w;
+    // Usually the gauge comes up with the car parked, so the first reading is
+    // the zero. Coming up mid-corner it is not, and the drift filter below is
+    // left to find the zero over the next minute instead.
+    if (len(w) < ZERO_RATE_DPS) spinZero = w;
     primed = true;
     return;
   }
   constexpr float k = 0.1f;  // smooths road vibration at 50 Hz
   filt = filt + k * (a + (-filt));
+  constexpr float gk = 0.25f;  // the rate is wanted live, so this is a lighter touch: about 60 ms
+  spin = spin + gk * (w + (-spin));
+  if (len(w) < ZERO_RATE_DPS) spinZero = spinZero + ZERO_K * (w + (-spinZero));
 
   if (levelRequested) {
     levelRequested = false;
@@ -141,6 +169,10 @@ Tilt imu_tilt() {
   // Roll goes the whole way round: how far gravity has swung from the car's up toward its left, so
   // leaning right is positive and upside down reads 180 rather than folding back to 0.
   t.roll = atan2f(dot(up, left), dot(up, upAxis)) * RAD_TO_DEG;
+  // Rotation about the car's own vertical. The chip is right-handed, so a
+  // positive rate about "up" turns the nose to the left; the sign is flipped
+  // here to read a right turn as positive, the way a driver would say it.
+  t.turnRate = -dot(spin + (-spinZero), upAxis);
   return t;
 }
 

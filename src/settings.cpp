@@ -10,7 +10,7 @@ namespace {
 // Stored as one blob rather than a key per field: the whole struct round-trips
 // in two NVS calls, and a version mismatch after a firmware change falls back
 // to defaults instead of leaving half the fields stale. Bump on any layout change.
-constexpr uint16_t LAYOUT = 15;
+constexpr uint16_t LAYOUT = 16;
 
 struct Stored {
   uint16_t layout;
@@ -284,7 +284,7 @@ void sanitize(Settings &s) {
 
 const char *const PAGE_NAMES[GAUGE_PAGES] = {"Boost",      "Coolant",  "Oil temperature", "Intake air",
                                              "Battery",    "Speed",    "Tachometer",      "Fuel",
-                                             "Clinometer", "Altitude", "Fuel economy"};
+                                             "Clinometer", "Altitude", "Fuel economy",    "Turn rate"};
 
 Settings settings_defaults() {
   Settings s;
@@ -309,9 +309,9 @@ Settings settings_defaults() {
   s.stayOnWarning = STAY_ON_WARNING;
   s.lightTheme = LIGHT_THEME;
   // Alphabetical by the gauge's name: altitude, battery, boost, clinometer, coolant,
-  // fuel, fuel economy, intake air, oil temperature, speed, tach (the numbers are the
-  // pages in ui.cpp).
-  static const uint8_t alphabetical[GAUGE_PAGES] = {9, 4, 0, 8, 1, 7, 10, 3, 2, 5, 6};
+  // fuel, fuel economy, intake air, oil temperature, speed, tach, turn rate (the
+  // numbers are the pages in ui.cpp).
+  static const uint8_t alphabetical[GAUGE_PAGES] = {9, 4, 0, 8, 1, 7, 10, 3, 2, 5, 6, 11};
   memset(s.order, 0, sizeof s.order);
   memcpy(s.order, alphabetical, sizeof alphabetical);
   return s;
@@ -321,17 +321,19 @@ const Settings &settings() {
   return live;
 }
 
-// Pages added since: altitude (layout 14) and fuel economy (layout 15). Each is shown, warns of
-// nothing, and goes last.
+// Pages added since: altitude (layout 14), fuel economy (layout 15) and turn
+// rate (layout 16). Each is shown, warns of nothing, and goes last, so a gauge
+// coming from an older firmware keeps the order it was left in and finds the
+// new page on the end of it.
 void addNewPages(Settings &s, uint16_t from) {
-  if (from < 14) {
-    s.order[9] = 9;
-    s.pageMask |= 1u << 9;
-    s.alertMask |= 1u << 9;
-  }
-  s.order[10] = 10;
-  s.pageMask |= 1u << 10;
-  s.alertMask |= 1u << 10;
+  auto append = [&s](uint8_t page) {
+    s.order[page] = page;
+    s.pageMask |= 1u << page;
+    s.alertMask |= 1u << page;
+  };
+  if (from < 14) append(9);
+  if (from < 15) append(10);
+  append(11);
 }
 
 void settings_load() {
@@ -353,7 +355,16 @@ void settings_load() {
     Serial.println("[CFG] loaded saved settings");
     return;
   }
-  if (n == sizeof(Stored) && layout == 14) {   // same fields as now, before the fuel economy page
+  if (n == sizeof(Stored) && layout == 15) {   // same fields as now, before the turn rate page
+    Stored st;
+    memcpy(&st, raw, sizeof st);
+    live = st.s;
+    addNewPages(live, 15);
+    sanitize(live);
+    Serial.println("[CFG] carried over layout 15 settings");
+    return;
+  }
+  if (n == sizeof(Stored) && layout == 14) {   // and before the fuel economy page
     Stored st;
     memcpy(&st, raw, sizeof st);
     live = st.s;

@@ -132,8 +132,8 @@ int main() {
 
   send("set order boost,coolant");
   check("a short order is refused", settings().order[0] == 9);   // still the alphabetical default
-  send("set order boost,coolant,oil,intake,battery,speed,tach,fuel,clinometer,altitude,fuel economy");
-  check("a whole order lands", settings().order[0] == 0 && settings().order[10] == 10);
+  send("set order boost,coolant,oil,intake,battery,speed,tach,fuel,clinometer,altitude,fuel economy,turn rate");
+  check("a whole order lands", settings().order[0] == 0 && settings().order[GAUGE_PAGES - 1] == GAUGE_PAGES - 1);
 
   send("pages");
   send("status");

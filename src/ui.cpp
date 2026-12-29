@@ -19,7 +19,8 @@ namespace {
 constexpr lv_coord_t C = LCD_SIZE / 2;  // screen center
 constexpr uint32_t WHITE = 0xFFFFFF, GREY = 0x9E9E9E, RED = 0xE53935, AMBER = 0xFB8C00, BLUE = 0x1E88E5;
 constexpr uint32_t TEXT_GREEN = 0x4CAF50, TEXT_ORANGE = 0xFF9800, TEXT_BLUE = 0x42A5F5, TEXT_PINK = 0xFF4FA3,
-                   TEXT_YELLOW = 0xFFEB3B, TEXT_PURPLE = 0xBA68C8, TEXT_TEAL = 0x26C6DA, TEXT_LIME = 0xC0CA33, TEXT_SILVER = 0xE0E0E0, TEXT_MINT = 0x80CBC4, TEXT_PEACH = 0xFFAB91, TEXT_SAND = 0xFFCC80;
+                   TEXT_YELLOW = 0xFFEB3B, TEXT_PURPLE = 0xBA68C8, TEXT_TEAL = 0x26C6DA, TEXT_LIME = 0xC0CA33, TEXT_SILVER = 0xE0E0E0, TEXT_MINT = 0x80CBC4, TEXT_PEACH = 0xFFAB91, TEXT_SAND = 0xFFCC80,
+                   TEXT_VIOLET = 0x9FA8DA;
 #define DEG "\xC2\xB0"
 
 // Dark: black screen, coloured readouts, white ticks, orange needle. Light: white
@@ -68,6 +69,12 @@ const GaugeCfg FUEL = {"FUEL", "%", "%.0f", 0, 100, 1, 11, 2, {{0, 0, RED, &Sett
 const GaugeCfg TILT = {"", "", "%.0f", -45, 45, 1, 19, 3, {{-45, 0, RED, &Settings::rollWarnDeg, false, -1}, {0, 45, RED, &Settings::rollWarnDeg}}, Focus::None, TEXT_MINT, 2};
 const GaugeCfg ALTITUDE = {"ALTITUDE", "ft", "%.0f", 0, 12000, 1, 13, 2, {{}, {}}, Focus::None, TEXT_PURPLE, 1};
 const GaugeCfg ECONOMY = {"ECONOMY", "mpg", "%.0f", 0, 50, 1, 26, 5, {{}, {}}, Focus::Economy, TEXT_SAND, 0};
+// Turn rate, off the board's gyroscope: how fast the car is coming round, left
+// of centre for a left turn. Straight road reads zero, a highway curve a few, a
+// roundabout tens; the scale runs to 90 a second, which is a turn sharper than
+// the car will take on tarmac. The thin needles keep the sharpest turn each way.
+// No warning band: one would pull the screen over mid-corner.
+const GaugeCfg TURN = {"TURN\nRATE", DEG "/s", "%.0f", -90, 90, 1, 19, 3, {{}, {}}, Focus::None, TEXT_VIOLET, 2};
 const GaugeCfg VOLTS = {"BATTERY", "V", "%.1f", 10, 16, 10, 13, 2, {{10, 0, AMBER, &Settings::voltsLowWarn, false}, {0, 16, RED, &Settings::voltsHighWarn}}, Focus::Volts, TEXT_GREEN, -1};
 
 struct Gauge {
@@ -95,7 +102,7 @@ struct SettingsPage {
   lv_obj_t *screen, *caption, *headline, *caption2, *detail, *url, *foot;
 };
 
-enum : uint8_t { PAGE_BOOST, PAGE_COOLANT, PAGE_OIL, PAGE_INTAKE, PAGE_VOLTS, PAGE_SPEED, PAGE_TACH, PAGE_FUEL, PAGE_TILT, PAGE_ALTITUDE, PAGE_ECONOMY, PAGE_COUNT, PAGE_SETTINGS = PAGE_COUNT };
+enum : uint8_t { PAGE_BOOST, PAGE_COOLANT, PAGE_OIL, PAGE_INTAKE, PAGE_VOLTS, PAGE_SPEED, PAGE_TACH, PAGE_FUEL, PAGE_TILT, PAGE_ALTITUDE, PAGE_ECONOMY, PAGE_TURN, PAGE_COUNT, PAGE_SETTINGS = PAGE_COUNT };
 
 Gauge gauges[PAGE_COUNT];
 Face face;
@@ -620,6 +627,7 @@ static void buildScreens() {
   gauges[PAGE_TILT] = makeTilt(TILT);
   gauges[PAGE_ALTITUDE] = makeGauge(ALTITUDE);
   gauges[PAGE_ECONOMY] = makeGauge(ECONOMY);
+  gauges[PAGE_TURN] = makeGauge(TURN);
   makeSettings();
   makeFaultAlert();
   makeUpdateOverlay();
@@ -807,6 +815,12 @@ static bool reading(uint8_t p, const Telemetry &t, float &v) {
       at = lean.ok && lean.calibrated ? millis() : 0;   // read afresh every frame, so a reading is never stale
       break;
     }
+    case PAGE_TURN: {   // off the board's own gyro, so the car need not be answering
+      const Tilt lean = imu_tilt();
+      v = lean.turnRate;
+      at = lean.ok && lean.calibrated ? millis() : 0;
+      break;
+    }
   }
   return fresh(at);
 }
@@ -832,7 +846,7 @@ void ui_update(const Telemetry &t) {
     float v;
     // Battery voltage is read by the adapter itself, so it counts without the engine answering.
     // The clinometer's sensor is on the board, so it counts without the car answering.
-    if (!gauges[i].cfg->track || !(live || i == PAGE_VOLTS || i == PAGE_TILT) || !reading(i, t, v)) continue;
+    if (!gauges[i].cfg->track || !(live || i == PAGE_VOLTS || i == PAGE_TILT || i == PAGE_TURN) || !reading(i, t, v)) continue;
     const int8_t dir = gauges[i].cfg->track;
     if (dir == 2) {   // both ends, measured from level
       extreme[i] = isnan(extreme[i]) ? fmaxf(0, v) : fmaxf(extreme[i], v);
@@ -859,13 +873,17 @@ void ui_update(const Telemetry &t) {
   const char *status = statusFor(t, buf, sizeof buf);
   char held[32];
   const Gauge &g = gauges[page];
-  if (g.cfg->track == 2) {   // the clinometer: the sensor's state, then how far it has gone each way
+  if (page == PAGE_TILT || page == PAGE_TURN) {   // the sensor's state, then how far it has gone each way
     held[0] = 0;
     if (!lean.ok) status = "Motion sensor not found";
     else if (!lean.calibrated) status = "Set level on the Wi-Fi page";
-    else {
-      if (!isnan(extreme[page]))
+    else if (!isnan(extreme[page])) {
+      if (page == PAGE_TILT)
         snprintf(held, sizeof held, "L %d R %d  DN %d UP %d", (int)lroundf(-extremeLow[page]), (int)lroundf(extreme[page]), (int)lroundf(-face.pitchLow), (int)lroundf(face.pitchHigh));
+      else
+        snprintf(held, sizeof held, "L %d  R %d", (int)lroundf(-extremeLow[page]), (int)lroundf(extreme[page]));
+      status = held;
+    } else {
       status = held;
     }
   } else if (page == PAGE_ECONOMY && live) {

@@ -1,13 +1,18 @@
 #pragma once
 
-// QMI8658 accelerometer, used for the roll and pitch gauges. The pod sits on the dash
-// turned toward the driver and tipped up, so "level" is learned once while the
-// car is parked on flat ground and roll and pitch are measured along the car's
-// own axes from there.
+// QMI8658 accelerometer and gyroscope. The pod sits on the dash turned toward
+// the driver and tipped up, so "level" is learned once while the car is parked
+// on flat ground, and everything below is measured along the car's own axes
+// from there. One calibration serves all three: roll and pitch come from where
+// gravity is, the turn rate from rotation about the same vertical.
 
 struct Tilt {
   float roll = 0;   // degrees, positive = leaning right
   float pitch = 0;  // degrees, positive = nose up
+  // Rotation about the car's vertical, degrees per second, positive turning
+  // right. Zero on a straight road; a gentle highway curve is a few, a
+  // roundabout tens. Valid under the same `calibrated` as roll and pitch.
+  float turnRate = 0;
   bool ok = false;
   bool calibrated = false;
 };

@@ -504,8 +504,8 @@ void cmdStatus() {
   const Tilt lean = imu_tilt();
   if (!lean.ok) Serial.println("  tilt         no IMU");
   else
-    Serial.printf("  tilt         roll %+.1f, pitch %+.1f%s\n", lean.roll, lean.pitch,
-                  lean.calibrated ? "" : "  (not levelled yet: run `level` parked on the flat)");
+    Serial.printf("  tilt         roll %+.1f, pitch %+.1f, turning %+.1f deg/s%s\n", lean.roll, lean.pitch,
+                  lean.turnRate, lean.calibrated ? "" : "  (not levelled yet: run `level` parked on the flat)");
 
   if (webconfig_starting()) Serial.println("  wifi         starting (taking the radio off the adapter)");
   else if (webconfig_failed()) Serial.println("  wifi         the last attempt didn't come up");

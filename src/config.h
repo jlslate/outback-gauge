@@ -24,14 +24,15 @@ static const char *const OBD_NAME_HINTS[] = {"obdlink", "obd", "vlink", "vgate",
 #define DISPLAY_MOUNT_DEG 90
 
 // Which gauge the screen comes up on at power-up (0 boost, 1 coolant,
-// 2 oil temperature, 3 intake air, 4 battery, 5 speed, 6 rpm, 7 fuel, 8 clinometer, 9 altitude, 10 fuel economy; 255 = the last one you tapped to),
-// and which gauges are shown at all (one bit each, in that order; 0x7FF is all eleven).
+// 2 oil temperature, 3 intake air, 4 battery, 5 speed, 6 rpm, 7 fuel, 8 clinometer, 9 altitude, 10 fuel economy, 11 turn rate; 255 = the last one you tapped to),
+// and which gauges are shown at all (one bit each, in that order; 0xFFF is all twelve).
 #define START_PAGE 255
-#define PAGE_MASK 0x7FF
+#define PAGE_MASK 0xFFF
 
-// Clinometer. The pod is turned this many degrees toward the driver (left-hand
-// drive), and the chip's z axis points out of the screen (-1 if it points in).
-// Flip TILT_Z_OUT_OF_SCREEN if the roll and pitch come out swapped or backwards.
+// Clinometer and turn rate, which share one calibration. The pod is turned this
+// many degrees toward the driver (left-hand drive), and the chip's z axis points
+// out of the screen (-1 if it points in). Flip TILT_Z_OUT_OF_SCREEN if the roll
+// and pitch come out swapped or backwards.
 #define TILT_YAW_DEG 30.0f
 #define TILT_Z_OUT_OF_SCREEN 1
 
@@ -57,7 +58,7 @@ static const char *const OBD_NAME_HINTS[] = {"obdlink", "obd", "vlink", "vgate",
 
 // Which gauges' warnings pull the screen over (one bit each, in the page order above),
 // and whether auto-rotate waits on a gauge that has warned or carries on.
-#define ALERT_MASK 0x7FF
+#define ALERT_MASK 0xFFF
 #define STAY_ON_WARNING 1
 
 // White background with black numbers and needles instead of black with colour.
