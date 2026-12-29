@@ -812,7 +812,13 @@ void ui_update(const Telemetry &t) {
   const Settings &s = settings();
   showUpdate(webconfig_updatePercent());
   // Wi-Fi went off by itself (web page button or idle timeout): back to the gauges.
-  if (page == PAGE_SETTINGS && !webconfig_active()) showPage(returnPage);
+  // Starting is not off: the radio handover takes a few seconds, and this page
+  // is what reports it, so leaving would take the message away before it could
+  // be read -- and nothing would bring the page back when the access point came
+  // up. A failure holds the page for a few seconds for the same reason.
+  if (page == PAGE_SETTINGS && !webconfig_active() && !webconfig_starting() &&
+      !(webconfig_failed() && millis() - shownAt < 4000))
+    showPage(returnPage);
   const Tilt lean = imu_tilt();
   checkTiltWarning(lean, s);
   const bool alarmed = checkAlarms(t, s);

@@ -316,6 +316,7 @@ void webconfig_start() {
   }
 
   phase = Phase::Starting;
+  Serial.println("[WEB] starting: taking the radio off the adapter");
   xTaskNotifyGive(taskHandle);
 }
 

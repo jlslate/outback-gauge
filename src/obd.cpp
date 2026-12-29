@@ -122,6 +122,7 @@ bool isStandardService(BLEUUID uuid) {
 // bring Wi-Fi up.
 volatile bool radioOffRequested = false;
 volatile bool radioIsOff = false;
+volatile bool bleReady = false;   // the stack is built, so it may be spoken to
 
 bool scanFor(BLEAdvertisedDevice &out) {
   // A scan this aggressive leaves the radio almost no time for Wi-Fi, and the
@@ -636,6 +637,7 @@ void runSession() {
 // hands the radio back, so nothing here may be a one-shot.
 void bleUp() {
   BLEDevice::init("OutbackGauge");
+  bleReady = true;
 #if OBD_BONDING
   // Bond on connect: some adapters (the OBDLink CX included, as far as we know)
   // accept the link but ignore commands until it is encrypted.
@@ -654,6 +656,7 @@ void bleUp() {
 // Hand the radio's memory back. Only called from the task's own loop, where
 // nothing is inside a BLE call.
 void bleDown() {
+  bleReady = false;
   if (linkUp()) client->disconnect();
   // deinit takes the client's registration with it, so the cached pointer and
   // the characteristic found through it must not be reused.
@@ -682,7 +685,7 @@ void obdTask(void *) {
     setState(ObdState::Scanning, "");
     BLEAdvertisedDevice dev;
     if (!scanFor(dev)) {
-      vTaskDelay(pdMS_TO_TICKS(1000));
+      if (!radioOffRequested) vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
     Serial.printf("[OBD] found %s (%s)\n", dev.getName().c_str(), dev.getAddress().toString().c_str());
@@ -723,6 +726,13 @@ bool obd_radioOff(uint32_t timeoutMs) {
   return true;   // no radio to hand over
 #else
   radioOffRequested = true;
+  // Cut a scan short instead of waiting out its four seconds. The config page
+  // is on screen saying "Wi-Fi starting..." for however long this takes, and a
+  // scan is where the task usually is. Stopping one from another task is the
+  // library's own pattern -- it releases the semaphore the blocking start() is
+  // waiting on -- and the task still parks at the top of its loop either way,
+  // so nothing here depends on this working.
+  if (bleReady) BLEDevice::getScan()->stop();
   const uint32_t until = millis() + timeoutMs;
   while (!radioIsOff && (int32_t)(until - millis()) > 0) vTaskDelay(pdMS_TO_TICKS(50));
   if (!radioIsOff) radioOffRequested = false;   // it never parked; let it carry on
